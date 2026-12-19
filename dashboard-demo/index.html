@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AirNode: IoT Air Quality Dashboard</title>
+<meta name="claude:search" content="A live demo dashboard for an IoT air quality monitoring system with four simulated ESP32 sensor nodes. It shows PM2.5, PM10, gas index, temperature and humidity, an AQI category, a trend chart, a campus map and an alert log. A button simulates a pollution spike to trigger alerts. Similar to a Grafana or Node-RED environmental dashboard.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#eef2f5;--surface:#fff;--ink:#14212b;--mute:#5b6b78;--line:#d3dce3;--accent:#1d5f8a;
+--good:#2e9d5b;--mod:#d9a400;--usg:#e07b1a;--bad:#d23a3a;--vbad:#7a3f98;--haz:#5a1f2b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1a22;--surface:#17252f;--ink:#e6eef3;--mute:#93a5b2;--line:#2a3d4a;--accent:#6bb6e3}}
+:root[data-theme="dark"]{--bg:#0f1a22;--surface:#17252f;--ink:#e6eef3;--mute:#93a5b2;--line:#2a3d4a;--accent:#6bb6e3}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:20px 16px 40px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:end;margin-bottom:16px}
+h1{font-size:22px;margin:0}
+.sub{color:var(--mute);font-size:13px}
+.live{font-size:13px;color:var(--mute)}
+.live i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--good);margin-right:6px;animation:p 1.6s infinite}
+@keyframes p{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.live i{animation:none}}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+button{font:inherit;cursor:pointer}
+.tab{border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:6px 12px;border-radius:6px}
+.tab[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 -3px 0 var(--accent)}
+.tab:focus-visible,.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:720px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px}
+.panel h2{font-size:14px;margin:0 0 10px;font-weight:600}
+.aqi{display:flex;align-items:center;gap:16px}
+.aqinum{font-size:56px;font-weight:600;line-height:1}
+.cat{font-weight:600}
+.bars{display:grid;gap:10px;margin-top:6px}
+.row{display:grid;grid-template-columns:96px 1fr 76px;gap:8px;align-items:center;font-size:13px}
+.track{height:10px;background:var(--bg);border-radius:5px;overflow:hidden}
+.fill{height:100%;width:0;background:var(--accent);transition:width .6s}
+.val{text-align:right;font-variant-numeric:tabular-nums}
+canvas{width:100%;height:190px;display:block}
+.map{position:relative;height:190px;background:var(--bg);border:1px solid var(--line);border-radius:4px}
+.dot{position:absolute;transform:translate(-50%,-50%);border:2px solid var(--surface);border-radius:50%;width:22px;height:22px;padding:0;color:#fff;font-size:10px;font-weight:600}
+.dlab{position:absolute;transform:translate(-50%,14px);font-size:11px;color:var(--mute);white-space:nowrap}
+.btn{border:1px solid var(--bad);background:transparent;color:var(--bad);padding:7px 12px;border-radius:6px;font-weight:600}
+.btn.alt{border-color:var(--line);color:var(--ink)}
+.log{list-style:none;margin:0;padding:0;max-height:170px;overflow:auto;font-size:13px}
+.log li{padding:6px 0;border-bottom:1px solid var(--line)}
+.log .t{color:var(--mute);margin-right:8px}
+pre{margin:0;overflow-x:auto;font-size:12px;background:var(--bg);padding:10px;border-radius:4px}
+.full{grid-column:1/-1}
+.scale{display:flex;height:8px;border-radius:4px;overflow:hidden;margin-top:10px}
+.scale span{flex:1}
+.note{font-size:12px;color:var(--mute);margin-top:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div><h1>AirNode: Air Quality and Pollution Monitor</h1>
+<div class="sub">ESP32 nodes with MQ-135, SDS011 and DHT22 sensors, publishing over MQTT. Demo with simulated readings.</div></div>
+<div class="live"><i></i><span id="clock">live</span></div>
+</header>
+<div class="tabs" id="tabs" role="group" aria-label="Sensor node"></div>
+<div class="grid">
+<section class="panel" aria-live="polite"><h2 id="nname">Node</h2>
+<div class="aqi"><div class="aqinum" id="aqi">0</div><div><div class="cat" id="cat">Good</div><div class="sub" id="adv"></div></div></div>
+<div class="scale"><span style="background:var(--good)"></span><span style="background:var(--mod)"></span><span style="background:var(--usg)"></span><span style="background:var(--bad)"></span><span style="background:var(--vbad)"></span><span style="background:var(--haz)"></span></div>
+</section>
+<section class="panel"><h2>Live readings</h2><div class="bars" id="bars"></div></section>
+<section class="panel"><h2>PM2.5 trend (last 2 minutes)</h2><canvas id="cv" role="img" aria-label="PM2.5 trend chart"></canvas></section>
+<section class="panel"><h2>Campus map</h2><div class="map" id="map"></div></section>
+<section class="panel"><h2>Alerts</h2>
+<div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap"><button class="btn" id="spike">Simulate pollution spike</button><button class="btn alt" id="clear">Clear spike</button></div>
+<ul class="log" id="log"><li class="sub">No alerts yet. Alert rule: PM2.5 above 100 or gas index above 250.</li></ul></section>
+<section class="panel"><h2>Latest MQTT message</h2><div class="sub" style="margin-bottom:6px" id="topic"></div><pre id="json"></pre></section>
+</div>
+<p class="note">Readings are generated in the browser to demonstrate the dashboard. AQI uses the US EPA PM2.5 breakpoint formula. In the real build, the same JSON arrives from the ESP32 through an MQTT broker into Node-RED or Grafana.</p>
+</div>
+<script>
+var NODES=[{id:'node1',n:'Main gate',x:18,y:30,b:30},{id:'node2',n:'Library',x:50,y:62,b:22},{id:'node3',n:'Workshop',x:80,y:28,b:48},{id:'node4',n:'Hostel',x:30,y:80,b:18}];
+var CATS=[['Good','--good',0,50,'Air is clean. Normal outdoor activity is fine.'],['Moderate','--mod',51,100,'Acceptable. Sensitive people may limit long outdoor effort.'],['Unhealthy for sensitive groups','--usg',101,150,'Sensitive groups should reduce outdoor activity.'],['Unhealthy','--bad',151,200,'Everyone should reduce outdoor activity. Alert sent.'],['Very unhealthy','--vbad',201,300,'Avoid outdoor activity. Alert sent.'],['Hazardous','--haz',301,500,'Stay indoors. Alert sent.']];
+var BP=[[0,12,0,50],[12.1,35.4,51,100],[35.5,55.4,101,150],[55.5,150.4,151,200],[150.5,250.4,201,300],[250.5,500.4,301,500]];
+function aqi(c){c=Math.round(c*10)/10;for(var i=0;i<BP.length;i++){var p=BP[i];if(c<=p[1])return Math.round((p[3]-p[2])*(c-p[0])/(p[1]-p[0])+p[2])}return 500}
+function cat(a){for(var i=0;i<CATS.length;i++)if(a<=CATS[i][3])return CATS[i];return CATS[5]}
+function cv(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
+NODES.forEach(function(o){o.pm25=o.b;o.pm10=o.b*1.6;o.gas=90;o.t=27;o.h=48;o.hist=[];o.spike=0;o.alerting=false});
+var sel=0,tabs=document.getElementById('tabs');
+NODES.forEach(function(o,i){var b=document.createElement('button');b.className='tab';b.textContent=o.n;b.onclick=function(){sel=i;render()};tabs.appendChild(b)});
+var bars=document.getElementById('bars');
+var ROWS=[['PM2.5','pm25',250,'µg/m³'],['PM10','pm10',400,'µg/m³'],['Gas index','gas',500,'(MQ-135)'],['Temperature','t',50,'°C'],['Humidity','h',100,'%']];
+ROWS.forEach(function(r){var d=document.createElement('div');d.className='row';d.innerHTML='<span>'+r[0]+'</span><div class="track"><div class="fill" id="f_'+r[1]+'"></div></div><span class="val" id="v_'+r[1]+'"></span>';bars.appendChild(d)});
+var map=document.getElementById('map');
+NODES.forEach(function(o,i){var b=document.createElement('button');b.className='dot';b.id='d'+i;b.style.left=o.x+'%';b.style.top=o.y+'%';b.setAttribute('aria-label',o.n);b.onclick=function(){sel=i;render()};map.appendChild(b);var l=document.createElement('span');l.className='dlab';l.style.left=o.x+'%';l.style.top=o.y+'%';l.textContent=o.n;map.appendChild(l)});
+function rnd(a){return (Math.random()-.5)*a}
+function tick(){
+ NODES.forEach(function(o,i){
+  var tgt=o.b+(o.spike>0?130:0);
+  o.pm25=Math.max(2,o.pm25+(tgt-o.pm25)*.25+rnd(4));
+  o.pm10=Math.max(3,o.pm25*1.6+rnd(6));
+  o.gas=Math.max(20,Math.min(500,o.gas+((o.spike>0?280:90+o.b)-o.gas)*.25+rnd(12)));
+  o.t=o.t+rnd(.3);o.h=Math.max(20,Math.min(90,o.h+rnd(1)));
+  if(o.spike>0)o.spike--;
+  o.hist.push(o.pm25);if(o.hist.length>60)o.hist.shift();
+  var bad=o.pm25>100||o.gas>250;
+  if(bad&&!o.alerting)addAlert(o,'Air Quality Alert: pollution level high (PM2.5 '+o.pm25.toFixed(0)+', gas '+o.gas.toFixed(0)+'). Notification sent via Telegram.');
+  if(!bad&&o.alerting)addAlert(o,'Back to normal levels. Alert cleared.');
+  o.alerting=bad;
+ });
+ render();
+}
+function addAlert(o,m){var ul=document.getElementById('log');if(ul.firstChild&&ul.firstChild.className==='sub')ul.innerHTML='';var li=document.createElement('li');li.innerHTML='<span class="t">'+new Date().toLocaleTimeString()+'</span><b></b> ';li.querySelector('b').textContent=o.n+':';li.appendChild(document.createTextNode(' '+m));ul.insertBefore(li,ul.firstChild)}
+function render(){
+ var o=NODES[sel],a=aqi(o.pm25),c=cat(a);
+ document.getElementById('nname').textContent=o.n+' ('+o.id+')';
+ document.getElementById('aqi').textContent=a;document.getElementById('aqi').style.color=cv(c[1]);
+ document.getElementById('cat').textContent=c[0];document.getElementById('adv').textContent=c[4];
+ ROWS.forEach(function(r){var v=o[r[1]];document.getElementById('f_'+r[1]).style.width=Math.min(100,v/r[2]*100)+'%';document.getElementById('v_'+r[1]).textContent=v.toFixed(r[1]==='t'||r[1]==='h'?1:0)+' '+r[3].replace('(MQ-135)','')});
+ [].forEach.call(tabs.children,function(b,i){b.setAttribute('aria-pressed',i===sel)});
+ NODES.forEach(function(n,i){var d=document.getElementById('d'+i);d.style.background=cv(cat(aqi(n.pm25))[1]);d.textContent=aqi(n.pm25)});
+ document.getElementById('topic').textContent='Topic: airquality/'+o.id+'/data';
+ document.getElementById('json').textContent=JSON.stringify({temp:+o.t.toFixed(1),hum:+o.h.toFixed(1),gas:Math.round(o.gas),pm25:Math.round(o.pm25),pm10:Math.round(o.pm10)});
+ document.getElementById('clock').textContent='Live, updated '+new Date().toLocaleTimeString();
+ draw(o);
+}
+function draw(o){
+ var c=document.getElementById('cv'),r=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*r;c.height=h*r;
+ var x=c.getContext('2d');x.scale(r,r);x.clearRect(0,0,w,h);
+ var max=Math.max(150,Math.max.apply(null,o.hist)*1.1),L=30;
+ x.font='11px sans-serif';x.fillStyle=cv('--mute');x.strokeStyle=cv('--line');
+ [0,.5,1].forEach(function(f){var y=h-14-(h-24)*f;x.beginPath();x.moveTo(L,y);x.lineTo(w,y);x.stroke();x.fillText(Math.round(max*f),0,y+4)});
+ var ty=h-14-(h-24)*(100/max);x.strokeStyle=cv('--bad');x.setLineDash([4,4]);x.beginPath();x.moveTo(L,ty);x.lineTo(w,ty);x.stroke();x.setLineDash([]);x.fillStyle=cv('--bad');x.fillText('alert 100',w-58,ty-4);
+ x.strokeStyle=cv('--accent');x.lineWidth=2;x.beginPath();
+ o.hist.forEach(function(v,i){var px=L+(w-L)*i/59,py=h-14-(h-24)*v/max;i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();
+}
+document.getElementById('spike').onclick=function(){NODES[sel].spike=25;};
+document.getElementById('clear').onclick=function(){NODES[sel].spike=0;};
+window.addEventListener('resize',render);
+for(var k=0;k<40;k++)tick();
+setInterval(tick,2000);
+</script>
+</body>
+</html>

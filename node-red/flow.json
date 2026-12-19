@@ -1,0 +1,82 @@
+[
+  {
+    "id": "flow1",
+    "type": "tab",
+    "label": "Air Quality",
+    "disabled": false,
+    "info": "MQTT in -> AQI -> alert. Add dashboard, Telegram or email nodes after the outputs."
+  },
+  {
+    "id": "broker1",
+    "type": "mqtt-broker",
+    "name": "HiveMQ public",
+    "broker": "broker.hivemq.com",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true
+  },
+  {
+    "id": "in1",
+    "type": "mqtt in",
+    "z": "flow1",
+    "name": "airquality data",
+    "topic": "yourname-airquality/+/data",
+    "qos": "0",
+    "datatype": "auto-detect",
+    "broker": "broker1",
+    "x": 150,
+    "y": 100,
+    "wires": [
+      [
+        "fn1"
+      ]
+    ]
+  },
+  {
+    "id": "fn1",
+    "type": "function",
+    "z": "flow1",
+    "name": "AQI and alert rule",
+    "func": "// Compute US EPA PM2.5 AQI and decide whether to alert\nconst bp=[[0,12,0,50],[12.1,35.4,51,100],[35.5,55.4,101,150],[55.5,150.4,151,200],[150.5,250.4,201,300],[250.5,500.4,301,500]];\nconst names=[\"Good\",\"Moderate\",\"Unhealthy for sensitive groups\",\"Unhealthy\",\"Very unhealthy\",\"Hazardous\"];\nconst d=msg.payload;\nconst c=Math.round(d.pm25*10)/10;\nlet aqi=500,cat=5;\nfor(let i=0;i<bp.length;i++){const b=bp[i];if(c<=b[1]){aqi=Math.round((b[3]-b[2])*(c-b[0])/(b[1]-b[0])+b[2]);cat=i;break;}}\nmsg.payload=Object.assign({},d,{aqi:aqi,category:names[cat]});\nlet alert=null;\nif(d.pm25>100||d.gas>250){alert={payload:\"Air Quality Alert on \"+(d.node||\"node\")+\": PM2.5 \"+d.pm25+\", gas \"+d.gas+\" (\"+names[cat]+\")\"};}\nreturn [msg,alert];",
+    "outputs": 2,
+    "noerr": 0,
+    "x": 380,
+    "y": 100,
+    "wires": [
+      [
+        "dbg1"
+      ],
+      [
+        "dbg2"
+      ]
+    ]
+  },
+  {
+    "id": "dbg1",
+    "type": "debug",
+    "z": "flow1",
+    "name": "readings + AQI",
+    "active": true,
+    "tosidebar": true,
+    "complete": "payload",
+    "x": 620,
+    "y": 80,
+    "wires": []
+  },
+  {
+    "id": "dbg2",
+    "type": "debug",
+    "z": "flow1",
+    "name": "ALERT (replace with Telegram / email)",
+    "active": true,
+    "tosidebar": true,
+    "complete": "payload",
+    "x": 660,
+    "y": 130,
+    "wires": []
+  }
+]
